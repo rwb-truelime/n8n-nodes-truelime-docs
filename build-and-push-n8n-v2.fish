@@ -79,7 +79,7 @@ function get_stable_v2_version
         return 1
     end
 
-    # npm's channel tag alone is not enough: require the official stable tag.
+    # Require the official stable GitHub release tag (not a draft or prerelease).
     curl -fsSL --retry 3 "https://api.github.com/repos/n8n-io/n8n/releases/tags/n8n%40$n8n_version" | node -e '
         const fs = require("fs");
         const release = JSON.parse(fs.readFileSync(0, "utf8"));
@@ -106,17 +106,41 @@ function get_n8n_node_builder_image
         return 1
     end
 
-    # Upstream pins its base images in docker-bake.hcl, not in the Dockerfile.
+    # Upstream moved its base-image pins from the Dockerfile to docker/docker-bake.hcl.
+    # Try docker-bake.hcl first, and fall back to the Dockerfile for older 2.x overrides.
     set -l bake_url "https://raw.githubusercontent.com/n8n-io/n8n/n8n%40$n8n_version/docker/docker-bake.hcl"
-    set -l builder_image (curl -fsSL --retry 3 "$bake_url" | awk '/^variable "BUILDER_IMAGE"/ { found = 1; next } found && /default *=/ { gsub(/.*default *= *"|".*/, ""); print; found = 0 }')
-    if test $status -ne 0; or test (count $builder_image) -ne 1
-        set_color red
-        echo "Failed to resolve the native Node builder image for n8n $n8n_version." 1>&2
-        set_color normal
-        return 1
+    set -l builder_image (curl -fsSL --retry 3 "$bake_url" 2>/dev/null | awk '
+        /^variable "BUILDER_IMAGE"/ { found = 1 }
+        found && /default[[:space:]]*=/ {
+            if (match($0, /default[[:space:]]*=[[:space:]]*"[^"]+"/)) {
+                val = substr($0, RSTART, RLENGTH)
+                sub(/^default[[:space:]]*=[[:space:]]*"/, "", val)
+                sub(/"$/, "", val)
+                print val
+            }
+            found = 0
+            next
+        }
+        found && /\}/ { found = 0 }
+    ')
+    set -l pipe_status $pipestatus
+    if test $pipe_status[1] -eq 0; and test $pipe_status[2] -eq 0; and test (count $builder_image) -eq 1; and test -n "$builder_image"
+        echo $builder_image
+        return 0
     end
 
-    echo $builder_image
+    set -l dockerfile_url "https://raw.githubusercontent.com/n8n-io/n8n/n8n%40$n8n_version/docker/images/n8n/Dockerfile"
+    set builder_image (curl -fsSL --retry 3 "$dockerfile_url" 2>/dev/null | string match -r '^ARG BUILDER_IMAGE=.*$' | string replace -r '^ARG BUILDER_IMAGE=' '')
+    set pipe_status $pipestatus
+    if test $pipe_status[1] -eq 0; and test $pipe_status[2] -eq 0; and test $pipe_status[3] -eq 0; and test (count $builder_image) -eq 1; and test -n "$builder_image"
+        echo $builder_image
+        return 0
+    end
+
+    set_color red
+    echo "Failed to resolve the native Node builder image for n8n $n8n_version." 1>&2
+    set_color normal
+    return 1
 end
 
 set IGNORE_ERRORS "false"
@@ -152,19 +176,33 @@ set_color yellow
 echo "Using upstream Node builder: $N8N_NODE_BUILDER_IMAGE"
 set_color normal
 
-run_step "Linting (fixing your sins...)" "pnpm lint --fix"
+run_step "Linting (checking for sins...)" "pnpm lint"
 run_step "Building (summoning the TypeScript demons...)" "pnpm run build"
 run_step "Packing (compressing your hopes and dreams...)" "pnpm pack"
 
 run_step "Docker pull n8n:$N8N_VERSION" "docker pull docker.n8n.io/n8nio/n8n:$N8N_VERSION"
 
-# Get package version
-set -l PACKAGE_VERSION (node -p "require('./package.json').version")
+# Get node package version and bundled limescape-docs tarball versions
+set -l NODE_PACKAGE_VERSION (node -p 'require("./package.json").version')
+set -l LIMESCAPE_DOCS_VERSION (node -e 'const dep = require("./package.json").devDependencies["limescape-docs"] || ""; const m = dep.match(/limescape-docs-(.+)\.tgz$/); if (!m) process.exit(1); console.log(m[1]);')
+if test $status -ne 0; or test -z "$LIMESCAPE_DOCS_VERSION"
+    set_color red
+    echo "Failed to resolve limescape-docs tarball version from package.json." 1>&2
+    set_color normal
+    exit 1
+end
+set -l LIMESCAPE_DOCS_V1_VERSION (node -e 'const dep = require("./package.json").devDependencies["limescape-docs-v1"] || ""; const m = dep.match(/limescape-docs-(.+)\.tgz$/); if (!m) process.exit(1); console.log(m[1]);')
+if test $status -ne 0; or test -z "$LIMESCAPE_DOCS_V1_VERSION"
+    set_color red
+    echo "Failed to resolve limescape-docs-v1 tarball version from package.json." 1>&2
+    set_color normal
+    exit 1
+end
 set_color yellow
-echo "Using Limescape Docs version: $PACKAGE_VERSION"
+echo "Using node package: $NODE_PACKAGE_VERSION (limescape-docs $LIMESCAPE_DOCS_VERSION, v1 $LIMESCAPE_DOCS_V1_VERSION)"
 set_color normal
 
-run_step "Docker Build (because it worked on my machine...)" "docker build -f Dockerfile-n8n-v2 --no-cache --build-arg N8N_VERSION=$N8N_VERSION --build-arg N8N_NODE_BUILDER_IMAGE=$N8N_NODE_BUILDER_IMAGE --build-arg LIMESCAPE_DOCS_VERSION=$PACKAGE_VERSION -t tlteamai.azurecr.io/n8n/truelime-n8n:$N8N_VERSION ."
+run_step "Docker Build (because it worked on my machine...)" "docker build -f Dockerfile-n8n-v2 --no-cache --build-arg N8N_VERSION=$N8N_VERSION --build-arg N8N_NODE_BUILDER_IMAGE=$N8N_NODE_BUILDER_IMAGE --build-arg NODE_PACKAGE_VERSION=$NODE_PACKAGE_VERSION --build-arg LIMESCAPE_DOCS_VERSION=$LIMESCAPE_DOCS_VERSION --build-arg LIMESCAPE_DOCS_V1_VERSION=$LIMESCAPE_DOCS_V1_VERSION -t tlteamai.azurecr.io/n8n/truelime-n8n:$N8N_VERSION ."
 
 function push_image
     set -l image $argv[1]

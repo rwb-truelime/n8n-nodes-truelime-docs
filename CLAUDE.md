@@ -13,7 +13,7 @@ Almost all real work (OCR, page conversion, LLM calls, extraction) happens insid
 
 ## Commands
 
-pnpm is **mandatory** — a `preinstall` hook (`only-allow pnpm`) blocks npm/yarn.
+pnpm is the package manager for this repository (pinned via `packageManager` in `package.json`).
 
 | Command | Purpose |
 |---------|---------|
@@ -85,9 +85,9 @@ A version bump touches several places that must agree:
 ### Execution flow (`LimescapeDocsV2.execute`)
 
 1. Read global parameters once (provider, model, schema, the four collection params).
-2. No node-side range checks: `maxTokens` limits differ per model (the provider validates), and the
-   library validates `imageHeight` (positive integer). There is no `imageDensity`: page images are
-   rendered at `imageHeight` pixels.
+2. Minimal node-side validation: `maxTokens` must be a positive number (upper limits differ per
+   model, so the provider validates), and the library validates `imageHeight` (positive integer).
+   There is no `imageDensity`: page images are rendered at `imageHeight` pixels.
 3. Map n8n credentials → library `ModelCredentials` via `mapCredentialsForProvider`
    (also does per-provider required-field validation).
 4. Loop over input items. Per item: apply the **attachment filter** (include/exclude by
@@ -143,8 +143,11 @@ fonts) since `n8nio/base` no longer ships `apk`.
 `build-and-push-n8n-v2.fish` is the release script: lint → build → `pnpm pack` → docker
 build → push to `tlteamai.azurecr.io/n8n/truelime-n8n`. It builds n8n **2.50.6**, pinned in
 `get_stable_v2_version` until the n8n v3 migration is researched (override with `N8N_VERSION`).
-The Node builder image comes from upstream `docker/docker-bake.hcl` at that n8n tag. Requires `az acr login --name tlteamai` /
-`docker login tlteamai.azurecr.io`.
+The Node builder image comes from upstream `docker/docker-bake.hcl` at that n8n tag (falling back
+to `docker/images/n8n/Dockerfile` for older 2.x overrides). Node package version
+(`NODE_PACKAGE_VERSION`) and library tarball versions (`LIMESCAPE_DOCS_VERSION`,
+`LIMESCAPE_DOCS_V1_VERSION`) are passed separately from `package.json`. Requires
+`az acr login --name tlteamai` / `docker login tlteamai.azurecr.io`.
 
 ## Adding a new provider
 

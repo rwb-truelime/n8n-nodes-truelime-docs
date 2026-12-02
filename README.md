@@ -2,7 +2,7 @@
 
 # n8n-nodes-limescape-docs
 
-Custom n8n community node providing OCR & AI-driven document extraction via [\`limescape-docs\`](https://limescape.ai).
+Custom n8n community node providing OCR & AI-driven document extraction via [`limescape-docs`](https://limescape.ai).
 
 ## Features
 
@@ -18,14 +18,14 @@ Custom n8n community node providing OCR & AI-driven document extraction via [\`l
 
 1. Go to **Settings** > **Community Nodes**
 2. Select **Install**
-3. Enter \`n8n-nodes-limescape-docs\`
+3. Enter `n8n-nodes-limescape-docs`
 4. Select **Install**
 
 ### Manual Installation
 
-\`\`\`bash
+```bash
 pnpm add n8n-nodes-limescape-docs
-\`\`\`
+```
 
 > **Note**: This package uses pnpm as the package manager.
 
@@ -58,26 +58,26 @@ Before using the node, configure credentials for your AI provider(s) in n8n:
 | **Deployment Name** | Azure and Azure AI Foundry only (replaces Model): your deployment name as shown in the Azure portal / AI Foundry |
 | **Gemini Options** | Thinking Level and Media Resolution, shown when a Google provider is used |
 | **Schema** | JSON schema for structured data extraction |
-| **Input Binary Field** | Name of the binary property containing the file (default: \`data\`) |
+| **Input Binary Field** | Name of the binary property containing the file (default: `data`) |
 
 ### Processing Options
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| Cleanup Temp Files | \`true\` | Automatically delete temporary files after processing |
-| Concurrency | \`10\` | Maximum parallel operations within the processor |
-| Correct Orientation | \`true\` | Auto-correct document image orientation |
-| Direct Image Extraction | \`false\` | Extract from images without full OCR |
-| Enable Hybrid Extraction | \`false\` | Use combined OCR/extraction techniques |
-| Extract Only | \`false\` | Skip OCR and only perform extraction |
-| Extract Page-by-Page | \`false\` | Process each page as a separate LLM extraction call |
-| Extract Per Page Keys | \`[]\` | Schema keys to extract per page (top-level only) |
-| Image Format | \`png\` | Intermediate image format (PNG or JPEG) |
-| Image Height (Pixels) | \`2048\` | Target height for image resizing |
-| Maintain Format | \`false\` | Preserve original formatting in markdown |
-| Max Image Size (MB) | \`15\` | Maximum size for images sent to LLM |
-| Max Retries | \`1\` | Retries for failed LLM calls |
-| Pages To Convert | \`""\` | Comma-separated page ranges (e.g., \`1,3-5\`) |
+| Cleanup Temp Files | `true` | Automatically delete temporary files after processing |
+| Concurrency | `10` | Maximum parallel operations within the processor |
+| Correct Orientation | `true` | Auto-correct document image orientation |
+| Direct Image Extraction | `false` | Extract from images without full OCR |
+| Enable Hybrid Extraction | `false` | Use combined OCR/extraction techniques |
+| Extract Only | `false` | Skip OCR and only perform extraction |
+| Extract Page-by-Page | `false` | Process each page as a separate LLM extraction call |
+| Extract Per Page Keys | `[]` | Schema keys to extract per page (top-level only) |
+| Image Format | `png` | Intermediate image format (PNG or JPEG) |
+| Image Height (Pixels) | `2048` | Target height for image resizing |
+| Maintain Format | `false` | Preserve original formatting in markdown |
+| Max Image Size (MB) | `15` | Maximum size for images sent to LLM |
+| Max Retries | `1` | Retries for failed LLM calls |
+| Pages To Convert | `""` | Comma-separated page ranges (e.g., `1,3-5`) |
 
 ### Extraction Specifics
 
@@ -103,7 +103,7 @@ Set separately for the OCR step (LLM Parameters) and the extraction step (Extrac
 
 The node outputs a single item with aggregated results:
 
-\`\`\`json
+```json
 {
   "processedFiles": 1,
   "filenames": "document.pdf",
@@ -118,13 +118,13 @@ The node outputs a single item with aggregated results:
   "aggregatedSummaries": "...",
   "processingIssues": []
 }
-\`\`\`
+```
 
 `totalReasoningTokens` is already included in `totalOutputTokens`.
 
 ### Page-by-Page Mode
 
-When \`Extract Page-by-Page\` is enabled, \`aggregatedExtracted\` contains an array of per-page extraction objects instead of per-file.
+When `Extract Page-by-Page` is enabled, `aggregatedExtracted` contains an array of per-page extraction objects instead of per-file.
 
 ## Development
 
@@ -135,45 +135,45 @@ When \`Extract Page-by-Page\` is enabled, \`aggregatedExtracted\` contains an ar
 
 ### Setup
 
-\`\`\`bash
+```bash
 # Clone the repository
 git clone https://github.com/rwb-truelime/n8n-nodes-truelime-doc.git
 cd n8n-nodes-truelime-doc
 
 # Install dependencies
 pnpm install
-\`\`\`
+```
 
 ### Available Scripts
 
 | Script | Description |
 |--------|-------------|
-| \`pnpm dev\` | Start n8n with node loaded and hot reload |
-| \`pnpm build\` | Compile TypeScript and build icons |
-| \`pnpm build:watch\` | Build in watch mode |
-| \`pnpm lint\` | Check code for errors |
-| \`pnpm lintfix\` | Auto-fix linting issues |
-| \`pnpm format\` | Format code with Prettier |
+| `pnpm dev` | Start n8n with node loaded and hot reload |
+| `pnpm build` | Compile TypeScript and build icons |
+| `pnpm build:watch` | Build in watch mode |
+| `pnpm lint` | Check code for errors |
+| `pnpm lintfix` | Auto-fix linting issues |
+| `pnpm format` | Format code with Prettier |
 
 ### Local Development
 
-\`\`\`bash
+```bash
 # Start n8n with your node loaded
 pnpm dev
 
 # Open http://localhost:5678 in your browser
-\`\`\`
+```
 
 ### Versioning
 
 This project follows n8n's hybrid versioning model:
 
-- **Light versioning**: Minor updates within a major version use version arrays (e.g., \`version: [2, 2.1]\`)
-- **Full versioning**: Breaking changes create new major implementations with \`VersionedNodeType\`
+- **Light versioning**: Minor updates within a major version use version arrays (e.g., `version: [2, 2.1]`)
+- **Full versioning**: Breaking changes create new major implementations with `VersionedNodeType`
 
 ## Project Structure
 
-\`\`\`
+```
 ├── credentials/
 │   └── LimescapeDocsApi.credentials.ts   # Provider credentials (all node versions)
 ├── nodes/
@@ -187,7 +187,7 @@ This project follows n8n's hybrid versioning model:
 ├── icons/                                 # Node icons
 ├── package.json
 └── tsconfig.json
-\`\`\`
+```
 
 ## Resources
 

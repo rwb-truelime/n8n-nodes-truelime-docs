@@ -86,10 +86,22 @@ const parsePages = (pagesStr: string | undefined): number[] | undefined => {
 };
 
 // Helper to build LLM params from n8n collection input. The library only accepts maxTokens.
-const buildLLMParams = (input: IDataObject): Partial<LLMParams> => {
+const buildLLMParams = (
+    node: IExecuteFunctions,
+    input: IDataObject,
+    context: string,
+): Partial<LLMParams> => {
     const params: Partial<LLMParams> = {};
     if (input.maxTokens !== undefined && input.maxTokens !== null && input.maxTokens !== '') {
-        params.maxTokens = Number(input.maxTokens);
+        const maxTokens = Number(input.maxTokens);
+        if (!Number.isFinite(maxTokens) || maxTokens < 1) {
+            throw new NodeOperationError(
+                node.getNode(),
+                `${context}: Max Tokens must be a positive number.`,
+                { itemIndex: -1 },
+            );
+        }
+        params.maxTokens = maxTokens;
     }
     return params;
 };
@@ -202,7 +214,14 @@ const mapCredentialsForProvider = (
                 itemIndex: -1,
             });
         }
-        if (!credentials.bedrockApiKey && !credentials.bedrockAccessKeyId !== !credentials.bedrockSecretAccessKey) {
+        // Bedrock API key takes precedence over IAM access keys (shared credential may hold both for V1).
+        if (credentials.bedrockApiKey) {
+            return {
+                apiKey: credentials.bedrockApiKey as string,
+                region: credentials.bedrockRegion as string,
+            } as ModelCredentials;
+        }
+        if (!credentials.bedrockAccessKeyId !== !credentials.bedrockSecretAccessKey) {
             throw new NodeOperationError(
                 node.getNode(),
                 'AWS Access Key ID and Secret Access Key must be set together (or use a Bedrock API Key, or leave all empty for the AWS default credential chain).',
@@ -210,7 +229,6 @@ const mapCredentialsForProvider = (
             );
         }
         return {
-            apiKey: (credentials.bedrockApiKey as string | undefined) || undefined,
             region: credentials.bedrockRegion as string,
             accessKeyId: (credentials.bedrockAccessKeyId as string | undefined) || undefined,
             secretAccessKey: (credentials.bedrockSecretAccessKey as string | undefined) || undefined,
@@ -230,6 +248,8 @@ interface BuildArgsInput {
     deploymentName?: string;
     extractionDeploymentName?: string;
     extractionIsAzure: boolean;
+    usesGemini: boolean;
+    geminiOptions: IDataObject;
     schema?: Record<string, unknown>;
     processingOptions: IDataObject;
     extractionOptions: IDataObject;
@@ -247,6 +267,8 @@ const buildLimescapeArgsForItem = (input: BuildArgsInput): LimescapeDocsArgs => 
         deploymentName,
         extractionDeploymentName,
         extractionIsAzure,
+        usesGemini,
+        geminiOptions,
         schema,
         processingOptions,
         extractionOptions,
@@ -265,6 +287,19 @@ const buildLimescapeArgsForItem = (input: BuildArgsInput): LimescapeDocsArgs => 
 
     if (deploymentName) {
         args.azureOptions = { deploymentName };
+    }
+
+    if (usesGemini) {
+        const googleOptions: NonNullable<LimescapeDocsArgs['googleOptions']> = {};
+        if (typeof geminiOptions.thinkingLevel === 'string' && geminiOptions.thinkingLevel) {
+            googleOptions.thinkingLevel = geminiOptions.thinkingLevel as GeminiThinkingLevel;
+        }
+        if (typeof geminiOptions.mediaResolution === 'string' && geminiOptions.mediaResolution) {
+            googleOptions.mediaResolution = geminiOptions.mediaResolution as GeminiMediaResolution;
+        }
+        if (Object.keys(googleOptions).length > 0) {
+            args.googleOptions = googleOptions;
+        }
     }
 
     if (schema) {
@@ -618,7 +653,7 @@ const versionDescription: INodeTypeDescription = {
             description: 'Optional parameters to control the main LLM generation',
             hint: 'Fine-tune the behavior of the main AI model.',
             options: [
-                { displayName: 'Max Tokens', name: 'maxTokens', type: 'number', default: 16000, description: 'Max tokens for the LLM response', hint: 'Maximum length of the AI response. Check the model card for the supported maximum: the API rejects values the model does not support. Increase it if responses are cut off. Default: 16000.' },
+                { displayName: 'Max Tokens', name: 'maxTokens', type: 'number', typeOptions: { minValue: 1 }, default: 16000, description: 'Max tokens for the LLM response', hint: 'Maximum length of the AI response. Check the model card for the supported maximum: the API rejects values the model does not support. Increase it if responses are cut off. Default: 16000.' },
             ],
         },
         {
@@ -630,7 +665,7 @@ const versionDescription: INodeTypeDescription = {
             description: 'Optional parameters to control the extraction LLM generation, overriding main LLM parameters',
             hint: 'Fine-tune the behavior of the extraction AI model, overriding main LLM parameters.',
             options: [
-                { displayName: 'Max Tokens', name: 'maxTokens', type: 'number', default: 16000, hint: 'Extraction specific: Max response length. Check the model card for the supported maximum: the API rejects values the model does not support. Default: 16000.' },
+                { displayName: 'Max Tokens', name: 'maxTokens', type: 'number', typeOptions: { minValue: 1 }, default: 16000, description: 'Max tokens for the extraction LLM response', hint: 'Extraction specific: Max response length. Check the model card for the supported maximum: the API rejects values the model does not support. Default: 16000.' },
             ],
         },
     ],
@@ -737,7 +772,7 @@ export class LimescapeDocsV2 implements INodeType {
         // --- Get Global Node Parameters ---
         const binaryPropertyName = this.getNodeParameter('binaryPropertyName', 0) as string;
         const globalModelProvider = this.getNodeParameter('modelProvider', 0) as LimescapeModelProvider;
-        const globalModel = this.getNodeParameter('model', 0) as string;
+        const globalModel = this.getNodeParameter('model', 0, '') as string;
         const globalCustomModel = this.getNodeParameter('customModel', 0, '') as string;
         const globalDeploymentName = (this.getNodeParameter('deploymentName', 0, '') as string).trim();
         const globalSchemaRaw = this.getNodeParameter('schema', 0, '') as string | object;
@@ -763,8 +798,8 @@ export class LimescapeDocsV2 implements INodeType {
 
             // Build LLM params objects once
             const effectiveExtractionProvider = extractionProvider || globalModelProvider;
-            const globalLlmParams = buildLLMParams(globalLlmParameters);
-            const globalExtractionLlmParams = buildLLMParams(globalExtractionLlmParameters);
+            const globalLlmParams = buildLLMParams(this, globalLlmParameters, 'LLM Parameters');
+            const globalExtractionLlmParams = buildLLMParams(this, globalExtractionLlmParameters, 'Extraction LLM Parameters');
             const usesGemini =
                 GOOGLE_PROVIDERS.includes(globalModelProvider) || GOOGLE_PROVIDERS.includes(effectiveExtractionProvider);
 
@@ -797,9 +832,9 @@ export class LimescapeDocsV2 implements INodeType {
 
                 // --- Attachment filter logic ---
                 // Items without this binary field fall through to the per-item "Missing binary data" error
-                const filterBinaryData = item.binary?.[binaryPropertyName] as IBinaryData | undefined;
-                if (filterBinaryData) {
-                    currentFilename = filterBinaryData.fileName || currentFilename;
+                const binaryData = item.binary?.[binaryPropertyName] as IBinaryData | undefined;
+                if (binaryData) {
+                    currentFilename = binaryData.fileName || currentFilename;
                     currentExtension = path.extname(currentFilename).substring(1).toLowerCase();
                     // No extensions listed means no filter: every file is processed
                     const shouldProcess = extensions.length === 0 || (filterMode === 'include'
@@ -813,12 +848,9 @@ export class LimescapeDocsV2 implements INodeType {
 
                 try {
                     // --- 1. Get Binary Data ---
-                    if (!item.binary || !item.binary[binaryPropertyName]) {
+                    if (!binaryData) {
                         throw new NodeOperationError(this.getNode(), `Missing binary data in property '${binaryPropertyName}' for item ${i}.`, { itemIndex: i });
                     }
-                    const binaryData = item.binary[binaryPropertyName] as IBinaryData;
-                    currentFilename = binaryData.fileName || currentFilename;
-                    currentExtension = path.extname(currentFilename).substring(1).toLowerCase();
 
                     const fileBuffer = await this.helpers.getBinaryDataBuffer(i, binaryPropertyName);
 
@@ -839,6 +871,8 @@ export class LimescapeDocsV2 implements INodeType {
                         deploymentName: mainIsAzure ? globalDeploymentName : undefined,
                         extractionDeploymentName: extractionDeploymentName || undefined,
                         extractionIsAzure,
+                        usesGemini,
+                        geminiOptions: globalGeminiOptions,
                         schema: globalSchema,
                         processingOptions: globalProcessingOptions,
                         extractionOptions: globalExtractionOptions,
@@ -848,18 +882,6 @@ export class LimescapeDocsV2 implements INodeType {
                         baseExtractionCredentials,
                     });
 
-                    if (usesGemini && Object.keys(globalGeminiOptions).length > 0) {
-                        limescapeArgs.googleOptions = limescapeArgs.googleOptions ?? {};
-
-                        if (typeof globalGeminiOptions.thinkingLevel === 'string' && globalGeminiOptions.thinkingLevel) {
-                            limescapeArgs.googleOptions.thinkingLevel = globalGeminiOptions.thinkingLevel as GeminiThinkingLevel;
-                        }
-
-                        if (typeof globalGeminiOptions.mediaResolution === 'string' && globalGeminiOptions.mediaResolution) {
-                            limescapeArgs.googleOptions.mediaResolution = globalGeminiOptions.mediaResolution as GeminiMediaResolution;
-                        }
-                    }
-
                     // --- 4. Call Limescape Docs ---
                     const result = await limescapeDocs({ ...limescapeArgs, errorMode: LimescapeErrorMode.THROW });
 
@@ -867,9 +889,11 @@ export class LimescapeDocsV2 implements INodeType {
                     if (aggregatedResults.markdown.length > 0) { aggregatedResults.markdown += "\n\n---\n\n"; }
                     aggregatedResults.markdown += `### Attachment Start: ${currentFilename} (Type: ${currentExtension})\n\n`;
 
-                    const markdownText = result.pages && Array.isArray(result.pages)
-                        ? result.pages.map(page => page.content).join("\n\n")
-                        : "[No page content returned]";
+                    const markdownText = limescapeArgs.extractOnly
+                        ? result.markdown || '[Extract only: no markdown generated]'
+                        : result.pages && Array.isArray(result.pages)
+                            ? result.pages.map(page => page.content).join("\n\n")
+                            : "[No page content returned]";
 
                     aggregatedResults.markdown += markdownText;
                     aggregatedResults.markdown += `\n\n### Attachment End: ${currentFilename}\n\n`;
@@ -928,7 +952,7 @@ export class LimescapeDocsV2 implements INodeType {
         }
 
         // --- Final Aggregated Output ---
-        if (processedFileCount > 0 || (aggregatedResults.processingIssues.length > 0 && processedFileCount === 0)) {
+        if (processedFileCount > 0 || aggregatedResults.processingIssues.length > 0) {
             const finalJsonOutput: IDataObject = {
                 processedFiles: processedFileCount,
                 filenames: aggregatedResults.filenames.join('; '),
@@ -944,8 +968,6 @@ export class LimescapeDocsV2 implements INodeType {
                 processingIssues: aggregatedResults.processingIssues,
             };
             successData.push({ json: finalJsonOutput });
-        } else if (items.length > 0 && processedFileCount === 0 && aggregatedResults.processingIssues.length > 0) {
-            successData.push({ json: { message: "All items resulted in errors.", processingIssues: aggregatedResults.processingIssues } });
         } else if (items.length === 0) {
             successData.push({ json: { message: "No input items received." } });
         }
