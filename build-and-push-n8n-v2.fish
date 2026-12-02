@@ -56,26 +56,13 @@ end
 function get_stable_v2_version
     set -l n8n_version
 
-    # An override may select an older stable release, but it is still verified
-    # against n8n's published GitHub release tag below.
+    # Pinned until the n8n v3 migration is researched. An override may select
+    # another stable release, but it is still verified against n8n's published
+    # GitHub release tag below.
     if set -q N8N_VERSION; and test -n "$N8N_VERSION"
         set n8n_version $N8N_VERSION
     else
-        # The npm stable dist-tag is the sole automatic version source.
-        if not type -q pnpm
-            set_color red
-            echo "pnpm is required to resolve n8n's stable release." 1>&2
-            set_color normal
-            return 1
-        end
-
-        set n8n_version (pnpm view n8n dist-tags.stable 2>/dev/null)
-        if test $status -ne 0; or test (count $n8n_version) -ne 1
-            set_color red
-            echo "Failed to resolve npm's stable n8n release." 1>&2
-            set_color normal
-            return 1
-        end
+        set n8n_version 2.50.6
     end
 
     if not string match -qr '^2\.[0-9]+\.[0-9]+$' -- $n8n_version
@@ -119,8 +106,9 @@ function get_n8n_node_builder_image
         return 1
     end
 
-    set -l dockerfile_url "https://raw.githubusercontent.com/n8n-io/n8n/n8n%40$n8n_version/docker/images/n8n/Dockerfile"
-    set -l builder_image (curl -fsSL --retry 3 "$dockerfile_url" | string match -r '^ARG BUILDER_IMAGE=.*$' | string replace -r '^ARG BUILDER_IMAGE=' '')
+    # Upstream pins its base images in docker-bake.hcl, not in the Dockerfile.
+    set -l bake_url "https://raw.githubusercontent.com/n8n-io/n8n/n8n%40$n8n_version/docker/docker-bake.hcl"
+    set -l builder_image (curl -fsSL --retry 3 "$bake_url" | awk '/^variable "BUILDER_IMAGE"/ { found = 1; next } found && /default *=/ { gsub(/.*default *= *"|".*/, ""); print; found = 0 }')
     if test $status -ne 0; or test (count $builder_image) -ne 1
         set_color red
         echo "Failed to resolve the native Node builder image for n8n $n8n_version." 1>&2

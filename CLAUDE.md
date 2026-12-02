@@ -141,8 +141,9 @@ system deps for document processing (`libreoffice`, `ghostscript`, `poppler-util
 fonts) since `n8nio/base` no longer ships `apk`.
 
 `build-and-push-n8n-v2.fish` is the release script: lint → build → `pnpm pack` → docker
-build → push to `tlteamai.azurecr.io/n8n/truelime-n8n`. It auto-resolves the latest n8n v2
-version (override with `N8N_VERSION`). Requires `az acr login --name tlteamai` /
+build → push to `tlteamai.azurecr.io/n8n/truelime-n8n`. It builds n8n **2.50.6**, pinned in
+`get_stable_v2_version` until the n8n v3 migration is researched (override with `N8N_VERSION`).
+The Node builder image comes from upstream `docker/docker-bake.hcl` at that n8n tag. Requires `az acr login --name tlteamai` /
 `docker login tlteamai.azurecr.io`.
 
 ## Adding a new provider
